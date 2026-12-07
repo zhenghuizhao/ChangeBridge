@@ -79,7 +79,7 @@ python -m pip check
 | Checkpoint | Used by | Download |
 |---|---|---|
 | VQGAN-f4 (BBDM) | U-Net image encoder and decoder | [Download (.zip)](https://ommer-lab.com/files/latent-diffusion/vq-f4.zip) |
-| KL-f8 | DiT image encoder and decoder | [Download (.ckpt)](https://github.com/zhenghuizhao/ChangeBridge/releases/download/weights-v1/CelebAMaskHQ-KL-f8-DiT-finetuned.ckpt) |
+| KL-f8 | DiT image encoder and decoder | [Download (.ckpt)](https://github.com/zhenghuizhao/ChangeBridge/releases/download/KL-f8-DiT-finetuned/CelebAMaskHQ-KL-f8-DiT-finetuned.ckpt) |
 | DiT-XL/2 | DiT backbone initialization | [Download (.pt)](https://dl.fbaipublicfiles.com/DiT/models/DiT-XL-2-256x256.pt) |
 | SkyCLIP ViT-B/32 | Text conditioning | [Download (.zip)](https://opendatasharing.s3.us-west-2.amazonaws.com/SkyScript/ckpt/SkyCLIP_ViT_B32_top50pct.zip) |
 
