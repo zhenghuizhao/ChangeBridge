@@ -10,20 +10,20 @@ ChangeBridge generates post-event scenes from pre-event observations under multi
 - It serves as a data engine for change detection tasks.
 
 <p align="left">
-  <a href="./figures/abstract.png"><img src="./figures/abstract.png" width="55%" alt="ChangeBridge task overview"></a>
+  <a href="./figures/abstract.png"><img src="./figures/abstract.png" width="75%" alt="ChangeBridge task overview"></a>
 </p>
 
 ## ChangeBridge Overview
 
 <p align="left">
-  <a href="./figures/experiment6.png"><img src="./figures/experiment6.png" width="55%" alt="ChangeBridge qualitative results"></a>
+  <a href="./figures/experiment6.png"><img src="./figures/experiment6.png" width="75%" alt="ChangeBridge qualitative results"></a>
 </p>
 
 <details>
 <summary>Method details</summary>
 
 <p align="left">
-  <a href="./figures/method1.png"><img src="./figures/method1.png" width="55%" alt="ChangeBridge method details"></a>
+  <a href="./figures/method1.png"><img src="./figures/method1.png" width="75%" alt="ChangeBridge method details"></a>
 </p>
 
 </details>
@@ -284,7 +284,7 @@ Run from the repository root with your dataset and checkpoint paths. To continue
 ## C. Visual Results
 
 <p align="left">
-  <a href="./figures/method0.png"><img src="./figures/method0.png" width="55%" alt="ChangeBridge method overview"></a>
+  <a href="./figures/method0.png"><img src="./figures/method0.png" width="75%" alt="ChangeBridge method overview"></a>
 </p>
 
 ## Acknowledgments
