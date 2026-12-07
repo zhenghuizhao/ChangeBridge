@@ -1,0 +1,23 @@
+# Candidate direct dependencies for Linux / Python 3.10.
+# Fresh-environment installation and pip check remain release gates.
+# Install the paired CUDA wheels first, as shown in README.md.
+torch==1.12.1+cu113
+torchvision==0.13.1+cu113
+numpy==1.24.2
+Pillow==9.4.0
+PyYAML==6.0
+einops==0.6.0
+omegaconf==2.3.0
+pytorch-lightning==1.9.3
+torchmetrics==0.11.1
+tensorboard==2.12.0
+six==1.16.0
+tqdm==4.64.1
+diffusers==0.21.4
+huggingface-hub==0.20.3
+fsspec==2023.10.0
+transformers==4.26.1
+open-clip-torch==2.24.0
+timm==0.9.16
+safetensors==0.8.0
+opencv-python-headless==4.7.0.72

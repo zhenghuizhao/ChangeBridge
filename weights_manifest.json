@@ -1,0 +1,29 @@
+{
+    "schema_version":  1,
+    "artifacts":  [
+                      {
+                          "file":  "Encoder/CelebAMaskHQ-VQGAN-f4.ckpt",
+                          "bytes":  756175527,
+                          "sha256":  "aacf13951f4b18f5af9b47febdc696cf9559305d6de0821084abeaf342439251",
+                          "id":  "encoder-vq"
+                      },
+                      {
+                          "file":  "Encoder/CelebAMaskHQ-KL-f8-DiT-finetuned.ckpt",
+                          "bytes":  334775249,
+                          "sha256":  "7bec4181db7a1dc6bf13b55d5cd0b56c849566e0d8f0136d298ede2ff466277b",
+                          "id":  "encoder-kl"
+                      },
+                      {
+                          "file":  "DiT/DiT-XL-2-256x256.pt",
+                          "bytes":  2700611775,
+                          "sha256":  "9ec1876e4c03471bca126663a30e2d1b20610b6d2f87850a39a36f25cc685521",
+                          "id":  "dit"
+                      },
+                      {
+                          "file":  "CLIP/SkyCLIP_ViT_B32.pt",
+                          "bytes":  1815703323,
+                          "sha256":  "69ba9fa7089322a83e9164fe515a222bcece2a715888db5749ab5ce4d1602313",
+                          "id":  "clip"
+                      }
+                  ]
+}

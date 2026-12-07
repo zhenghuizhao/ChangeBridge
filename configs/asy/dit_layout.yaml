@@ -1,0 +1,102 @@
+model:
+  bridge_mode: asy  # nonasy: shared drift, asy: separate FG/BG drift
+  gamma_fg: 1.0
+  gamma_bg: 0.7
+  model_name: "DiT-asy" # part of result path
+  model_type: "LBBDM" # specify a module
+  latent_before_quant_conv: False
+  normalize_latent: False
+  only_load_latent_mean_std: False
+  # model_load_path:  # model checkpoint path
+  # optim_sche_load_path:  # optimizer scheduler checkpoint path
+  in_channels: 8
+
+  EMA:
+    use_ema: True
+    ema_decay: 0.995
+    update_ema_interval: 1
+    start_ema_step: 0
+
+  first_stage_type: autoencoder_kl
+  AutoencoderKL:
+    params:
+      ckpt_path: '${ENCODER_ROOT}/CelebAMaskHQ-KL-f8-DiT-finetuned.ckpt'
+      posterior: mean
+
+  CLIP:
+    ckpt_path: '${CLIP_CHECKPOINT}'
+
+  BB:
+    optimizer:
+      weight_decay: 0.000
+      optimizer: 'Adam'
+      lr: 5.e-5
+      beta1: 0.9
+
+    # A constant learning rate avoids reacting to individual noisy batches.
+    # Optional plateau scheduling consumes complete validation passes only.
+    lr_scheduler:
+      type: constant
+
+    params:
+      mt_type: 'linear' # options {'linear', 'sin'}
+      objective: 'grad' # options {'grad', 'noise', 'ysubx'}
+      loss_type: 'l1' # options {'l1', 'l2'}
+
+      skip_sample: True
+      sample_type: 'linear' # options {"linear", "sin"}
+      sample_step: 200
+
+      num_timesteps: 1000 # timesteps
+      eta: 1.0 # DDIM reverse process eta
+      max_var: 1.0 # maximum variance
+
+      denoiser_type: dit
+      DiTParams:
+        spatial_condition_channels: 3
+        image_size: 32
+        in_channels: 8
+        out_channels: 4
+        patch_size: 2
+        hidden_size: 1152
+        depth: 28
+        num_heads: 16
+        mlp_ratio: 4.0
+        context_dim: null
+
+        pretrained_input_channels: 4
+        pretrained_path: '${DIT_CHECKPOINT}'
+        gradient_checkpointing: true
+
+runner: "ChangeBridgeRunner"
+training:
+  n_epochs: 200
+  n_steps: 400000
+  save_interval: 2
+  sample_interval: 1
+  validation_interval: 2
+  accumulate_grad_batches: 1
+
+
+testing:
+  clip_denoised: False
+  sample_num: 1
+  sample_mid_step: False
+data:
+  dataset_name: 'WHU'
+  dataset_type: 'change_detection_layout'
+  dataset_config:
+    condition_type: 'instance layout'
+    dataset_path: '${WHU_DATASET}'
+    image_size: 256
+    channels: 3
+    to_normal: True
+    flip: False
+  train:
+    batch_size: 4
+    shuffle: True
+  val:
+    batch_size: 1
+    shuffle: False
+  test:
+    batch_size: 1

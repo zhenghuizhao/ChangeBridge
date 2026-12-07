@@ -1,16 +1,7 @@
 # -*- coding: utf-8 -*-
-"""
-启动脚本：支持 CPU / 单卡 / 多卡(DDP) 的训练与测试流程。
-
-主要功能：
-- 解析命令行参数并与 YAML 配置合并；
-- 设置可复现随机种子；
-- 根据 --gpu_ids 路由到 CPU/单卡/多卡(DDP) 执行路径；
-- DDP 模式下，即使出现异常也会在 finally 中销毁进程组，防止僵尸进程与端口占用。
-"""
+"""Train or evaluate ChangeBridge on CPU or GPU."""
 
 import warnings
-# 屏蔽特定的 PyTorch 警告（与旧版权重 TypedStorage 相关），避免日志干扰
 warnings.filterwarnings("ignore", category=UserWarning, message="TypedStorage is deprecated")
 
 import argparse
@@ -21,31 +12,86 @@ import torch
 import random
 import numpy as np
 
-from utils import dict2namespace, get_runner, namespace2dict
+from utils.config import dict2namespace, get_runner, namespace2dict
 import torch.multiprocessing as mp
 import torch.distributed as dist
 
 
+def resolve_runtime_paths(config, args):
+    """Resolve only paths used by the selected branch, after CLI overrides."""
+    model = config['model']
+    dataset = config['data']['dataset_config']
+    first_stage = model.get('first_stage_type', 'vqgan').lower()
+    first_stage_params = (model['AutoencoderKL']['params'] if first_stage == 'autoencoder_kl'
+                          else model['VQGAN']['params'])
+    backbone = model['BB']['params']
+    if args.data_root is not None:
+        dataset['dataset_path'] = args.data_root
+    if args.encoder_checkpoint is not None:
+        first_stage_params['ckpt_path'] = args.encoder_checkpoint
+    if args.dit_checkpoint is not None:
+        if backbone.get('denoiser_type', 'unet').lower() != 'dit':
+            raise ValueError('--dit-checkpoint requires a DiT configuration')
+        backbone['DiTParams']['pretrained_path'] = args.dit_checkpoint
+    if args.clip_checkpoint is not None:
+        if not model.get('use_text', False):
+            raise ValueError('--clip-checkpoint requires a text configuration')
+        model['CLIP']['ckpt_path'] = args.clip_checkpoint
+    if args.resume_model is not None:
+        model['model_load_path'] = args.resume_model
+    if args.resume_optim is not None:
+        model['optim_sche_load_path'] = args.resume_optim
+    if args.resume_training:
+        model['resume_training'] = True
+    if args.weights_only:
+        if args.resume_optim is not None:
+            raise ValueError('--weights-only cannot be combined with --resume_optim')
+        model['resume_training'] = False
+        model.pop('optim_sche_load_path', None)
+    if model.get('resume_training', False):
+        if not args.train or not model.get('model_load_path'):
+            raise ValueError('Full resume requires --train and a model checkpoint')
+        if model.get('optim_sche_load_path'):
+            raise ValueError('Full resume uses embedded optimizer state; omit --resume_optim')
+
+    paths = [(dataset, 'dataset_path'), (first_stage_params, 'ckpt_path')]
+    if backbone.get('denoiser_type', 'unet').lower() == 'dit':
+        paths.append((backbone['DiTParams'], 'pretrained_path'))
+    if model.get('use_text', False):
+        paths.append((model['CLIP'], 'ckpt_path'))
+    paths += [(model, 'model_load_path'), (model, 'optim_sche_load_path')]
+    for owner, key in paths:
+        value = owner.get(key)
+        if value is None:
+            continue
+        expanded = os.path.expanduser(os.path.expandvars(str(value)))
+        if '$' in expanded:
+            raise ValueError(f'Unresolved environment variable in {key}: {value}; set it or use the CLI override')
+        owner[key] = expanded
+    return config
+
+
+def selected_visible_devices(gpu_ids, existing_visibility=None):
+    """Interpret CLI GPU indices within the caller's existing visibility mask."""
+    tokens = gpu_ids.split(',')
+    if not tokens or any(not token.strip().isdigit() for token in tokens):
+        raise ValueError('GPU ids must be distinct nonnegative indices, or -1 for CPU')
+    indices = [int(token.strip()) for token in tokens]
+    if len(set(indices)) != len(indices):
+        raise ValueError('Duplicate GPU indices are not allowed')
+    if existing_visibility is not None:
+        visible = [value.strip() for value in existing_visibility.split(',') if value.strip()]
+        if any(index >= len(visible) for index in indices):
+            raise ValueError('Requested GPU index is outside CUDA_VISIBLE_DEVICES')
+        return ','.join(visible[index] for index in indices)
+    return ','.join(map(str, indices))
+
+
 def parse_args_and_config():
-    """
-    解析命令行参数，加载 YAML 配置，并应用运行时覆盖项。
-
-    返回
-    ----
-    namespace_config : 类 Namespace 的对象
-        从 dict 转换而来，便于点操作访问；附带 .args（命令行参数）。
-    dict_config : dict
-        应用所有覆盖项后的纯字典视图。
-
-    运行时覆盖规则
-    ------------
-    - --resume_model / --resume_optim：写入 config.model.*
-    - --max_epoch / --max_steps：覆盖 training.n_epochs / training.n_steps
-    """
+    """Load the YAML configuration and apply command-line overrides."""
     parser = argparse.ArgumentParser(description=globals()['__doc__'])
 
-    # === Parser help text in ENGLISH ===
-    parser.add_argument('-c', '--config', type=str, default='BB_base.yml',
+    parser.add_argument('-c', '--config', type=str, required=True,
                         help='Path to the YAML config file')
     parser.add_argument('-s', '--seed', type=int, default=1234,
                         help='Random seed')
@@ -70,104 +116,76 @@ def parse_args_and_config():
                         help='Path to model checkpoint to resume')
     parser.add_argument('--resume_optim', type=str, default=None,
                         help='Path to optimizer/scheduler checkpoint to resume')
+    resume_group = parser.add_mutually_exclusive_group()
+    resume_group.add_argument('--resume-training', action='store_true',
+                              help='Restore the complete epoch-end optimizer, EMA and RNG state')
+    resume_group.add_argument('--weights-only', action='store_true',
+                              help='Load model weights with a fresh optimizer and step count')
+    parser.add_argument('--data-root', help='Override the selected dataset root')
+    parser.add_argument('--encoder-checkpoint', help='Override the paired VQ-f4 or KL-f8 checkpoint')
+    parser.add_argument('--dit-checkpoint', help='Override the official pretrained DiT checkpoint')
+    parser.add_argument('--clip-checkpoint', help='Override the text encoder checkpoint')
 
     parser.add_argument('--max_epoch', type=int, default=None,
                         help='Override training.n_epochs')
     parser.add_argument('--max_steps', type=int, default=None,
                         help='Override training.n_steps')
-    # === END parser (English only) ===
 
     args = parser.parse_args()
 
-    # 载入 YAML 配置
-    with open(args.config, 'r') as f:
+    with open(args.config, 'r', encoding='utf-8') as f:
         dict_config = yaml.load(f, Loader=yaml.FullLoader)
+    if not isinstance(dict_config, dict):
+        parser.error('Configuration must contain a YAML mapping')
+    try:
+        dict_config = resolve_runtime_paths(dict_config, args)
+    except (KeyError, ValueError) as error:
+        parser.error(str(error))
 
-    # dict -> namespace，便于点式访问
     namespace_config = dict2namespace(dict_config)
-    namespace_config.args = args  # 附加命令行参数
+    namespace_config.args = args
 
-    # 运行时覆盖
-    if args.resume_model is not None:
-        namespace_config.model.model_load_path = args.resume_model
-    if args.resume_optim is not None:
-        namespace_config.model.optim_sche_load_path = args.resume_optim
+    # Paths were already overridden and expanded in resolve_runtime_paths.
+    # Apply numeric overrides without restoring unexpanded command-line paths.
     if args.max_epoch is not None:
         namespace_config.training.n_epochs = args.max_epoch
     if args.max_steps is not None:
         namespace_config.training.n_steps = args.max_steps
 
-    # 同时返回 dict 视图（部分下游可能需要）
     dict_config = namespace2dict(namespace_config)
 
     return namespace_config, dict_config
 
 
 def set_random_seed(SEED: int = 1234) -> None:
-    """
-    统一设置随机种子，尽量提升运行的可复现性。
-
-    参数
-    ----
-    SEED : int
-        基础随机种子。
-
-    说明
-    ----
-    - 将 cuDNN 置为 deterministic，以减少非确定性；
-    - 可复现性通常会降低某些性能并限制部分算子。
-    """
+    """Set random seeds for reproducibility."""
     random.seed(SEED)
     np.random.seed(SEED)
     torch.manual_seed(SEED)
-    torch.cuda.manual_seed(SEED)
-    torch.cuda.manual_seed_all(SEED)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(SEED)
     torch.backends.cudnn.enabled = True
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
 
 
 def DDP_run_fn(rank: int, world_size: int, config) -> None:
-    """
-    多卡（DDP）模式下由每个子进程执行的入口函数。
-
-    参数
-    ----
-    rank : int
-        当前进程的本地 rank（范围 [0, world_size-1]）。
-    world_size : int
-        进程总数（通常等于可见 GPU 数）。
-    config : Namespace-like
-        配置对象（会被深拷贝传入每个子进程）。
-
-    行为
-    ----
-    1) 初始化 DDP 通信（NCCL 后端，单机使用 localhost/port）；
-    2) 根据 rank 绑定对应 GPU，并把 device/local_rank 写回 config；
-    3) 构建 runner，按 --train 调用 train() 或 test()；
-    4) finally 中无论是否异常都销毁进程组，确保环境干净。
-    """
-    # 单机默认设置；如需多机，请改为外部 launch（torchrun 等）传入
+    """Run one distributed worker."""
     os.environ['MASTER_ADDR'] = 'localhost'
     os.environ['MASTER_PORT'] = config.args.port
 
-    # 初始化进程组（NCCL）
     dist.init_process_group(backend='nccl', rank=rank, world_size=world_size)
 
     try:
-        # 每个进程内设置随机种子
         set_random_seed(config.args.seed)
 
-        # 将本进程映射到对应的本地 CUDA 设备
         local_rank = dist.get_rank()
         torch.cuda.set_device(local_rank)
 
-        # 记录设备信息到配置，便于下游使用
         config.training.device = [torch.device(f"cuda:{local_rank}")]
         config.training.local_rank = local_rank
         print(f'[DDP] rank={rank} using device: {config.training.device}')
 
-        # 构建 runner 并执行
         runner = get_runner(config.runner, config)
         if config.args.train:
             runner.train()
@@ -176,27 +194,13 @@ def DDP_run_fn(rank: int, world_size: int, config) -> None:
                 runner.test()
 
     finally:
-        # 无论是否报错，都要销毁进程组，避免端口占用/僵尸进程
         if dist.is_initialized():
             print(f"[DDP] Destroying process group for rank {rank}")
             dist.destroy_process_group()
 
 
 def CPU_singleGPU_launcher(config) -> None:
-    """
-    CPU 或 单卡 GPU 的单进程执行入口。
-
-    参数
-    ----
-    config : Namespace-like
-        完整配置对象；需包含 .args.train 与 .training.device。
-
-    行为
-    ----
-    - 设置随机种子；
-    - 构建 runner；
-    - 根据 --train 选择 train()/test()。
-    """
+    """Run on CPU or one GPU."""
     set_random_seed(config.args.seed)
     runner = get_runner(config.runner, config)
     if config.args.train:
@@ -207,23 +211,7 @@ def CPU_singleGPU_launcher(config) -> None:
 
 
 def DDP_launcher(world_size: int, run_fn, config) -> None:
-    """
-    使用 torch.multiprocessing.spawn 启动 DDP，按 world_size 生成子进程。
-
-    参数
-    ----
-    world_size : int
-        进程数量（通常与使用的 GPU 数一致）。
-    run_fn : Callable
-        子进程执行的函数（如 DDP_run_fn）。
-    config : Any
-        配置对象；会被深拷贝传给每个子进程。
-
-    注意
-    ----
-    - 调用之前务必正确设置 CUDA_VISIBLE_DEVICES；
-    - spawn 启动方式跨平台更稳健。
-    """
+    """Start distributed workers."""
     mp.spawn(
         run_fn,
         args=(world_size, copy.deepcopy(config)),
@@ -233,32 +221,26 @@ def DDP_launcher(world_size: int, run_fn, config) -> None:
 
 
 def main() -> None:
-    """
-    程序入口：
-    1) 解析/合并配置；
-    2) 根据 --gpu_ids 路由到 CPU / 单卡 / 多卡(DDP) 执行路径。
-    """
+    """Select the training or evaluation device."""
     nconfig, _ = parse_args_and_config()
     args = nconfig.args
 
     gpu_ids = args.gpu_ids
 
     if gpu_ids == "-1":
-        # CPU 路径
         nconfig.training.use_DDP = False
         nconfig.training.device = [torch.device("cpu")]
         CPU_singleGPU_launcher(nconfig)
     else:
-        gpu_list = gpu_ids.split(",")
+        selected = selected_visible_devices(gpu_ids, os.environ.get('CUDA_VISIBLE_DEVICES'))
+        gpu_list = selected.split(',')
+        os.environ['CUDA_VISIBLE_DEVICES'] = selected
         if len(gpu_list) > 1:
-            # 单机多卡 DDP
-            os.environ['CUDA_VISIBLE_DEVICES'] = gpu_ids
             nconfig.training.use_DDP = True
             DDP_launcher(world_size=len(gpu_list), run_fn=DDP_run_fn, config=nconfig)
         else:
-            # 单卡路径
             nconfig.training.use_DDP = False
-            nconfig.training.device = [torch.device(f"cuda:{gpu_list[0]}")]
+            nconfig.training.device = [torch.device('cuda:0')]
             CPU_singleGPU_launcher(nconfig)
 
 
