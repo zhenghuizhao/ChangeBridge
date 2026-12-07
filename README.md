@@ -1,6 +1,6 @@
 # ChangeBridge: Spatiotemporal Image Generation with Multimodal Controls for Remote Sensing
 
-[[arXiv]](https://arxiv.org/abs/2507.04678) [[CVPR]](https://openaccess.thecvf.com/content/CVPR2026/html/Zhao_ChangeBridge_Spatiotemporal_Image_Generation_with_Multimodal_Controls_for_Remote_Senisng_CVPR_2026_paper.html)
+[[ArXiv]](https://arxiv.org/abs/2507.04678) [[CVPR]](https://openaccess.thecvf.com/content/CVPR2026/html/Zhao_ChangeBridge_Spatiotemporal_Image_Generation_with_Multimodal_Controls_for_Remote_Senisng_CVPR_2026_paper.html)
 
 ## Abstract
 
