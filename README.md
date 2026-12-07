@@ -54,6 +54,12 @@ pip install -r requirements.txt
 
 ---
 
+### 3. Pretrained weights
+
+| Checkpoint | Used by | Download |
+|---|---|---|
+| KL-f8 | DiT image encoder and decoder | [Download (.ckpt)](https://github.com/zhenghuizhao/ChangeBridge/releases/download/weights-v1/CelebAMaskHQ-KL-f8-DiT-finetuned.ckpt) |
+
 ## B. Train and Sample
 
 ### 1. Train
