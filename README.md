@@ -10,23 +10,14 @@ ChangeBridge generates post-event scenes from pre-event observations under multi
 - It serves as a data engine for change detection tasks.
 
 <p align="left">
-  <a href="./figures/abstract.png"><img src="./figures/abstract.png" width="75%" alt="ChangeBridge task overview"></a>
+  <a href="./figures/abstract.png"><img src="./figures/method1.png" width="75%" alt="ChangeBridge task overview"></a>
 </p>
 
-## ChangeBridge Overview
 
 <p align="left">
   <a href="./figures/experiment6.png"><img src="./figures/experiment6.png" width="75%" alt="ChangeBridge qualitative results"></a>
 </p>
 
-<details>
-<summary>Method details</summary>
-
-<p align="left">
-  <a href="./figures/method1.png"><img src="./figures/method1.png" width="75%" alt="ChangeBridge method details"></a>
-</p>
-
-</details>
 
 ## A. Preparations
 
@@ -34,7 +25,7 @@ ChangeBridge generates post-event scenes from pre-event observations under multi
 
 | Modality | Dataset |
 |---|---|
-| Layout | [WHU-CD](https://gpcv.whu.edu.cn/data/building_dataset.html) (Building change detection dataset add.zip) |
+| Layout | [WHU-CD](https://gpcv.whu.edu.cn/data/building_dataset.html) |
 | Semantic | [SECOND](https://drive.google.com/file/d/1mN8jzCKKK27p3ODGoDgepjiRYGQpB34u/view) |
 | Text | [LEVIR-CC](https://huggingface.co/datasets/lcybuaa/LEVIR-CC/resolve/main/Levir-CC-dataset.zip?download=true) · [LevirCC_Coords.zip](LevirCC_Coords.zip?raw=true) |
 
@@ -87,7 +78,7 @@ python -m pip check
 
 | Checkpoint | Used by | Download |
 |---|---|---|
-| VQGAN-f4 (BBDM) | U-Net image encoder and decoder | [VQ-f4 (.zip)](https://ommer-lab.com/files/latent-diffusion/vq-f4.zip) |
+| VQGAN-f4 (BBDM) | U-Net image encoder and decoder | [Download (.zip)](https://ommer-lab.com/files/latent-diffusion/vq-f4.zip) |
 | KL-f8 | DiT image encoder and decoder | [Download (.ckpt)](https://github.com/zhenghuizhao/ChangeBridge/releases/download/weights-v1/CelebAMaskHQ-KL-f8-DiT-finetuned.ckpt) |
 | DiT-XL/2 | DiT backbone initialization | [Download (.pt)](https://dl.fbaipublicfiles.com/DiT/models/DiT-XL-2-256x256.pt) |
 | SkyCLIP ViT-B/32 | Text conditioning | [Download (.zip)](https://opendatasharing.s3.us-west-2.amazonaws.com/SkyScript/ckpt/SkyCLIP_ViT_B32_top50pct.zip) |
